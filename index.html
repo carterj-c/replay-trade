@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tape Replay</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/src/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◫</span> Tape Replay</div>
+    <nav class="panel-toggles" aria-label="Trading panels">
+      <button id="account-toggle" aria-expanded="false" aria-controls="account-panel">Account</button>
+      <button id="orders-toggle" aria-expanded="false" aria-controls="orders-panel">Orders</button>
+      <button id="log-toggle" aria-expanded="false" aria-controls="log-panel">Execution log</button>
+    </nav>
+  </header>
+  <main>
+    <div class="workstation">
+      <section class="panel chart-panel" aria-label="Replay chart">
+        <div class="bar chart-toolbar">
+          <label class="ticker"><span class="sr-only">Ticker</span><input id="ticker" list="tickers" value="PTEN" autocomplete="off" maxlength="4"><datalist id="tickers"></datalist></label>
+          <div id="intervals" class="segmented" aria-label="Bar interval">
+            <button class="active" data-interval="15">15m</button><button data-interval="30">30m</button><button data-interval="60">1h</button>
+          </div>
+          <span class="divider"></span>
+          <button id="draw" aria-pressed="false" aria-keyshortcuts="D" title="Draw line (D)">╱ Draw line</button>
+          <button id="delete-line" aria-keyshortcuts="Backspace Delete" title="Delete highlighted line (Backspace)" disabled>Delete line</button>
+          <button id="indicators" aria-expanded="false" aria-controls="indicator-settings">Indicators</button>
+        </div>
+        <div class="chart-summary"><strong id="chart-symbol">PTEN</strong><span id="ohlc"></span></div>
+        <div class="chart-area">
+          <div id="chart" aria-label="Candlestick chart"></div>
+          <div id="empty" class="empty">
+            <h1>No replay sessions loaded</h1>
+            <p>Import MASSIVE trade files to start.</p>
+            <code>npm run data:pull</code>
+            <button id="reload">Check for sessions</button>
+          </div>
+          <div id="context" class="context" hidden>
+            <small id="context-price"></small>
+            <button data-type="stop" data-side="buy">Buy stop</button>
+            <button data-type="stop" data-side="sell">Sell stop</button>
+            <button data-type="limit" data-side="buy">Buy limit</button>
+            <button data-type="limit" data-side="sell">Sell limit</button>
+          </div>
+          <section id="indicator-settings" class="panel overlay indicators" aria-labelledby="indicator-heading" hidden>
+            <div class="overlay-heading"><h2 id="indicator-heading">Indicators</h2><button type="button" data-close-panel>Close</button></div>
+            <label><input id="sma-visible" type="checkbox" checked> SMA <input aria-label="SMA period" id="sma-period" type="number" min="2" max="250" value="20"></label>
+            <label><input id="ema-visible" type="checkbox" checked> EMA <input aria-label="EMA period" id="ema-period" type="number" min="2" max="250" value="20"></label>
+          </section>
+          <section id="account-panel" class="panel overlay" aria-labelledby="account-heading" hidden>
+            <div class="overlay-heading"><h2 id="account-heading">Paper account</h2><button type="button" data-close-panel>Close</button></div>
+            <div class="balance"><span>Equity</span><strong id="equity">$100,000.00</strong><span id="growth">$0.00</span></div>
+            <div class="equity-plot" id="equity-chart" aria-label="Equity history"></div>
+            <div id="positions" class="positions"></div>
+            <details><summary>Simulation settings</summary>
+              <form id="settings">
+                <label>Starting capital ($)<input id="capital" type="number" min="1" step="0.01" value="100000" required></label>
+                <label>Commission per side ($)<input id="commission" type="number" min="0" step="0.01" value="0" required></label>
+                <label>Slippage (%)<input id="slippage" type="number" min="0" max="100" step="0.001" value="0" required></label>
+                <button>Apply and reset</button>
+              </form>
+            </details>
+          </section>
+          <section id="orders-panel" class="panel overlay" aria-labelledby="orders-heading" hidden>
+            <div class="overlay-heading"><h2 id="orders-heading">Order entry <span id="order-symbol">PTEN</span></h2><button type="button" data-close-panel>Close</button></div>
+            <form id="order">
+              <div class="segmented order-side"><button class="active buy" aria-pressed="true" type="button" data-side="buy">Buy</button><button type="button" aria-pressed="false" data-side="sell">Sell</button></div>
+              <div class="fields">
+                <label>Order type<select id="type"><option value="market">Market</option><option value="limit">Limit</option><option value="stop">Stop</option></select></label>
+                <label>Shares<input id="shares" required type="number" min="1" step="1" value="100"></label>
+              </div>
+              <label id="price-label" hidden>Order price ($)<input id="price" type="number" step="any" min="0.0001" disabled></label>
+              <details open><summary>Stop and take profit</summary>
+                <div class="fields">
+                  <label>Stop loss ($)<input id="stop" type="number" step="any" min="0.0001" placeholder="Optional"></label>
+                  <label>Take profit ($)<input id="target" type="number" step="any" min="0.0001" placeholder="Optional"></label>
+                </div>
+                <label>Trail stop with<select id="trail"><option value="">Off</option><option>SMA</option><option>EMA</option></select></label>
+                <button id="protect" type="button">Apply exits to position</button>
+              </details>
+              <button class="primary" id="submit">Place order</button>
+            </form>
+            <h3>Working orders</h3>
+            <div id="orders"></div>
+          </section>
+          <section id="log-panel" class="panel overlay execution-log" aria-labelledby="log-heading" hidden>
+            <div class="overlay-heading">
+              <h2 id="log-heading">Execution log</h2>
+              <div class="panel-toggles">
+                <button id="export-trades" type="button" disabled>Export CSV</button>
+                <button type="button" data-close-panel>Close</button>
+              </div>
+            </div>
+            <p id="no-fills">No executions yet.</p>
+            <div class="log-table" id="fill-table" hidden>
+              <table>
+                <thead><tr><th scope="col">Fill time (ET)</th><th scope="col">Symbol</th><th scope="col">Side</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Costs</th><th scope="col">Status</th><th scope="col">Journal note</th></tr></thead>
+                <tbody id="fills"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <div class="bar playback">
+          <label>Start date <select id="date"></select></label>
+          <button id="start">Reset replay</button>
+          <button id="play" class="primary">Play</button>
+          <button id="step" title="Advance one bar">Next bar</button>
+          <label><span class="sr-only">Playback speed</span><select id="speed">
+            <option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="900">900×</option>
+          </select></label>
+          <output id="clock">—</output>
+          <label class="seek"><span class="sr-only">Seek forward in session</span><input id="seek" type="range" min="0" max="23400" value="0"></label>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
