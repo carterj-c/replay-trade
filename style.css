@@ -285,6 +285,11 @@ code {
   box-shadow:0 8px 24px #0008;
 }
 
+#orders-panel {
+  right:calc(10px + var(--price-scale-width, 0px));
+  width:min(360px, calc(100% - 20px - var(--price-scale-width, 0px)));
+}
+
 .overlay-heading {
   display:flex;
   justify-content:space-between;
@@ -313,7 +318,10 @@ code {
   bottom:10px;
   left:10px;
   width:auto;
-  max-height:min(65%, calc(100% - 20px));
+  max-height:min(42%, 280px);
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
 }
 
 .balance {
@@ -421,7 +429,22 @@ form details label,form details button {
   font-size:12px;
 }
 
-.log-table,#orders {
+.execution-log .overlay-heading {
+  flex-shrink:0;
+}
+
+.log-table {
+  min-height:0;
+  overflow:auto;
+}
+
+.log-table th {
+  position:sticky;
+  top:0;
+  background:var(--panel);
+}
+
+#orders {
   overflow-x:auto;
 }
 

@@ -31,7 +31,7 @@
         </div>
         <div class="chart-summary"><strong id="chart-symbol">PTEN</strong><span id="ohlc"></span></div>
         <div class="chart-area">
-          <div id="chart" aria-label="Candlestick chart"></div>
+          <div id="chart" tabindex="0" aria-label="Candlestick chart"></div>
           <div id="empty" class="empty">
             <h1>No replay sessions loaded</h1>
             <p>Import MASSIVE trade files to start.</p>
@@ -106,7 +106,7 @@
         <div class="bar playback">
           <label>Start date <select id="date"></select></label>
           <button id="start">Reset replay</button>
-          <button id="play" class="primary">Play</button>
+          <button id="play" class="primary" aria-keyshortcuts="Space" title="Play or pause (Space)">Play</button>
           <button id="step" title="Advance one bar">Next bar</button>
           <label><span class="sr-only">Playback speed</span><select id="speed">
             <option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="900">900×</option>

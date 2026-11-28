@@ -125,7 +125,7 @@ export function charts(element, equityElement, onClick, canEditDrawings = () => 
   element.addEventListener('pointerdown', (event) => {
     if (drag) return;
     blockMouse = false;
-    if (event.button !== 0 || !canEditDrawings()) return;
+    if (event.button !== 0) return;
     const point = pointAt(event);
     const line = drawings.selected;
     const hit = editableHit(point);
@@ -134,11 +134,16 @@ export function charts(element, equityElement, onClick, canEditDrawings = () => 
     const a = timeScale.timeToIndex(line.a.time), b = timeScale.timeToIndex(line.b.time);
     if (a == null || b == null) return;
     drag = { id: event.pointerId, line, hit, point, logical, a, b,
-      pixels: { a: drawings.point(line.a), b: drawings.point(line.b) } };
+      prices: { a: line.a.price, b: line.b.price } };
     blockMouse = true;
+    element.focus({ preventScroll: true });
     element.setPointerCapture(event.pointerId);
     stopEvent(event);
   }, true);
+  function translatePrice(price, pixels) {
+    const y = candles.priceToCoordinate(price);
+    return y == null ? null : candles.coordinateToPrice(y + pixels);
+  }
   element.addEventListener('pointermove', (event) => {
     const point = pointAt(event);
     if (!drag || event.pointerId !== drag.id) {
@@ -154,13 +159,13 @@ export function charts(element, equityElement, onClick, canEditDrawings = () => 
         barCount - 1 - Math.max(drag.a, drag.b), Math.round(logical - drag.logical)));
       for (const end of ['a', 'b']) {
         const bar = candles.dataByIndex(drag[end] + delta);
-        const price = candles.coordinateToPrice(drag.pixels[end].y + dy);
+        const price = translatePrice(drag.prices[end], dy);
         if (bar && price != null) drag.line[end] = { time: bar.time, price };
       }
     } else {
       const index = Math.max(0, Math.min(barCount - 1, drag[drag.hit] + Math.round(logical - drag.logical)));
       const bar = candles.dataByIndex(index);
-      const price = candles.coordinateToPrice(drag.pixels[drag.hit].y + dy);
+      const price = translatePrice(drag.prices[drag.hit], dy);
       if (bar && price != null) drag.line[drag.hit] = { time: bar.time, price };
     }
     drawings.update();

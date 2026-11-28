@@ -24,11 +24,12 @@ let playing = false;
 let busy = false;
 let drawing = false;
 let lastFrame = 0;
+let animationFrame = null;
 let points = [];
 let openPanel;
 let loggedFills = 0;
 const drawn = new Map();
-const view = charts($('chart'), $('equity-chart'), chartClick);
+const view = charts($('chart'), $('equity-chart'), chartClick, () => !drawing);
 
 for (const symbol of TICKERS) $('tickers').append(new Option(symbol, symbol));
 
@@ -139,7 +140,8 @@ function table(headings, rows, empty) {
 }
 
 function syncControls() {
-  for (const id of ['play', 'step', 'seek', 'submit']) $(id).disabled = !replay || busy;
+  $('play').disabled = !replay || (busy && !playing);
+  for (const id of ['step', 'seek', 'submit']) $(id).disabled = !replay || busy;
   $('protect').disabled = !replay?.paper.positions[ticker] || busy;
   $('start').disabled = !$('date').options.length || busy;
   $('date').disabled = !$('date').options.length || busy;
@@ -238,6 +240,8 @@ async function loadSessions() {
 
 function pause() {
   playing = false;
+  if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+  animationFrame = null;
   syncControls();
 }
 
@@ -267,14 +271,19 @@ async function advance(amount, step = false) {
   }
 }
 
+function requestFrame() {
+  if (animationFrame === null) animationFrame = requestAnimationFrame(frame);
+}
+
 async function frame(now) {
+  animationFrame = null;
   if (!playing) return;
   const elapsed = Math.min(now - lastFrame, 500);
   if (elapsed >= 100) {
     lastFrame = now;
     await advance(elapsed * Number($('speed').value));
   }
-  if (playing) requestAnimationFrame(frame);
+  if (playing) requestFrame();
 }
 
 function setSide(value) {
@@ -341,7 +350,11 @@ function bracket(reference, direction, enforceLevels) {
 
 $('ticker').addEventListener('change', () => {
   const value = $('ticker').value.trim().toUpperCase();
-  if (TICKERS.includes(value)) ticker = value;
+  if (!TICKERS.includes(value) || value === ticker) {
+    $('ticker').value = ticker;
+    return;
+  }
+  ticker = value;
   $('ticker').value = ticker;
   updateDrawings();
   render(true);
@@ -382,7 +395,6 @@ $('chart').addEventListener('contextmenu', (event) => {
   const x = event.clientX - rect.left, y = event.clientY - rect.top;
   const price = view.candles.coordinateToPrice(y);
   if (price == null || price <= 0) return;
-  pause();
   const menu = $('context');
   menu.dataset.price = priceLabel(price);
   $('context-price').textContent = usd(price);
@@ -411,10 +423,20 @@ document.addEventListener('keydown', (event) => {
       view.drawings.update();
     } else if (openPanel) setPanel(undefined, true);
   }
-  if (event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target;
   if (target instanceof Element && (target.isContentEditable || target.closest('input, select, textarea'))) return;
 
+  if (event.key === ' ') {
+    const play = $('play');
+    const control = target instanceof Element && target.closest('button, a[href], summary, [role="button"]');
+    if (!play.disabled && (!control || control === play)) {
+      event.preventDefault();
+      if (!event.repeat) play.click();
+    }
+    return;
+  }
+  if (event.repeat) return;
   if (event.key.toLowerCase() === 'd' && replay) {
     event.preventDefault();
     $('draw').click();
@@ -479,7 +501,7 @@ $('play').onclick = () => {
     playing = true;
     lastFrame = performance.now();
     syncControls();
-    requestAnimationFrame(frame);
+    requestFrame();
   }
 };
 $('step').onclick = () => {
