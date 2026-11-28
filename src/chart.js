@@ -22,14 +22,20 @@ class Drawings {
     return x == null || y == null ? null : { x, y };
   }
 
+  hit(line, point) {
+    if (!line) return null;
+    const a = this.point(line.a), b = this.point(line.b);
+    if (!a || !b) return null;
+    for (const [end, anchor] of [['a', a], ['b', b]]) {
+      if (Math.hypot(point.x - anchor.x, point.y - anchor.y) <= 9) return end;
+    }
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const weight = Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(point.x - a.x - weight * dx, point.y - a.y - weight * dy) <= 7 ? 'body' : null;
+  }
+
   select(point) {
-    this.selected = this.lines.findLast(({ a, b }) => {
-      const start = this.point(a), end = this.point(b);
-      if (!start || !end) return false;
-      const dx = end.x - start.x, dy = end.y - start.y;
-      const weight = Math.min(1, Math.max(0, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1)));
-      return Math.hypot(point.x - start.x - weight * dx, point.y - start.y - weight * dy) <= 7;
-    }) ?? null;
+    this.selected = this.lines.findLast((line) => this.hit(line, point)) ?? null;
     this.update();
   }
 
@@ -47,6 +53,15 @@ class Drawings {
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
             ctx.stroke();
+            if (line === this.selected) {
+              for (const point of [a, b]) {
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, 5, 0, Math.PI * 2);
+                ctx.fillStyle = background;
+                ctx.fill();
+                ctx.stroke();
+              }
+            }
           }
           const marker = this.anchor && this.point(this.anchor);
           if (marker) {
@@ -59,7 +74,7 @@ class Drawings {
   }
 }
 
-export function charts(element, equityElement, onClick) {
+export function charts(element, equityElement, onClick, canEditDrawings = () => true) {
   const chart = createChart(element, {
     autoSize: true,
     layout: { background: { color: background }, textColor: '#a3afc2', attributionLogo: true },
@@ -86,6 +101,94 @@ export function charts(element, equityElement, onClick) {
   const drawings = new Drawings();
   candles.attachPrimitive(drawings);
   chart.subscribeClick(onClick);
+  let barCount = 0;
+  let drag = null;
+  let blockMouse = false;
+  const timeScale = chart.timeScale();
+  const pointAt = (event) => {
+    const rect = element.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  function editableHit(point) {
+    const pane = chart.paneSize();
+    if (!canEditDrawings() || point.x < 0 || point.y < 0 || point.x >= pane.width || point.y >= pane.height) return null;
+    return drawings.hit(drawings.selected, point);
+  }
+  function cursorAt(point) {
+    const hit = editableHit(point);
+    element.style.cursor = hit === 'body' ? 'move' : hit ? 'crosshair' : '';
+  }
+  function stopEvent(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  element.addEventListener('pointerdown', (event) => {
+    if (drag) return;
+    blockMouse = false;
+    if (event.button !== 0 || !canEditDrawings()) return;
+    const point = pointAt(event);
+    const line = drawings.selected;
+    const hit = editableHit(point);
+    const logical = timeScale.coordinateToLogical(point.x);
+    if (!hit || logical == null || !barCount) return;
+    const a = timeScale.timeToIndex(line.a.time), b = timeScale.timeToIndex(line.b.time);
+    if (a == null || b == null) return;
+    drag = { id: event.pointerId, line, hit, point, logical, a, b,
+      pixels: { a: drawings.point(line.a), b: drawings.point(line.b) } };
+    blockMouse = true;
+    element.setPointerCapture(event.pointerId);
+    stopEvent(event);
+  }, true);
+  element.addEventListener('pointermove', (event) => {
+    const point = pointAt(event);
+    if (!drag || event.pointerId !== drag.id) {
+      if (!drag) cursorAt(point);
+      return;
+    }
+    stopEvent(event);
+    const logical = timeScale.coordinateToLogical(point.x);
+    if (logical == null || !drawings.lines.includes(drag.line)) return;
+    const dy = point.y - drag.point.y;
+    if (drag.hit === 'body') {
+      const delta = Math.max(-Math.min(drag.a, drag.b), Math.min(
+        barCount - 1 - Math.max(drag.a, drag.b), Math.round(logical - drag.logical)));
+      for (const end of ['a', 'b']) {
+        const bar = candles.dataByIndex(drag[end] + delta);
+        const price = candles.coordinateToPrice(drag.pixels[end].y + dy);
+        if (bar && price != null) drag.line[end] = { time: bar.time, price };
+      }
+    } else {
+      const index = Math.max(0, Math.min(barCount - 1, drag[drag.hit] + Math.round(logical - drag.logical)));
+      const bar = candles.dataByIndex(index);
+      const price = candles.coordinateToPrice(drag.pixels[drag.hit].y + dy);
+      if (bar && price != null) drag.line[drag.hit] = { time: bar.time, price };
+    }
+    drawings.update();
+  }, true);
+  function finishDrag(event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    const id = drag.id;
+    drag = null;
+    if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+    cursorAt(pointAt(event));
+    if (event.type !== 'lostpointercapture') stopEvent(event);
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    element.addEventListener(type, finishDrag, true);
+  }
+  // Lightweight Charts uses compatibility mouse events; keep an edit from also panning/selecting.
+  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) {
+    element.addEventListener(type, (event) => { if (blockMouse) stopEvent(event); }, true);
+  }
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+    element.addEventListener(type, (event) => { if (blockMouse) stopEvent(event); }, { capture: true, passive: false });
+  }
+  element.addEventListener('pointerleave', () => { if (!drag) element.style.cursor = ''; });
+  function updatePriceScaleWidth() {
+    element.parentElement?.style.setProperty('--price-scale-width', chart.priceScale('right').width() + 'px');
+  }
+  timeScale.subscribeSizeChange(updatePriceScaleWidth);
+  updatePriceScaleWidth();
   const lines = new Map();
   const equityChart = createChart(equityElement, {
     autoSize: true,
@@ -102,6 +205,7 @@ export function charts(element, equityElement, onClick) {
   });
 
   function setBars(bars, settings, refocus) {
+    barCount = bars.length;
     candles.setData(bars);
     volume.setData(bars.map(({ time, open, close, volume }) => ({
       time, value: volume, color: close >= open ? '#34796e' : '#824e5a',
@@ -112,6 +216,7 @@ export function charts(element, equityElement, onClick) {
     }
     if (refocus && bars.length) {
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 95), to: bars.length + 4 });
+      candles.priceScale().setAutoScale(true);
     }
   }
 
